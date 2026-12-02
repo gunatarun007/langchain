@@ -1,4 +1,5 @@
 import os
+import json
 import requests
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
@@ -6,6 +7,7 @@ from langchain.agents import create_agent
 from langchain.messages import SystemMessage, HumanMessage
 from langchain_tavily import TavilySearch
 from langchain.tools import tool
+from langgraph.checkpoint.memory import InMemorySaver
 
 
 
@@ -20,36 +22,37 @@ skill_demand_tool = TavilySearch(
     tavily_api_key=tavily_api_key
 )
 
-result = skill_demand_tool.invoke({
-    "query": "Gen AI skills demand in 2026"
-})
+# result = skill_demand_tool.invoke({
+#     "query": "Gen AI skills demand in 2026"
+# })
 # print(result)
 
 
 # Job search tool using RapidAPI
 @tool
-def search_jobs(skill: str, location: str) -> list:
+def search_jobs(skill: str, location: str) -> str:
     """Search for jobs based on skill and location."""
 
     print(f"Calling search_jobs tool, for {skill} and {location}")
 
     rapidapi_key = os.getenv("RAPIDAPI_KEY")
-    url = "https://jsearch.p.rapidapi.com/search"
+    url = "https://jsearch.p.rapidapi.com/search-v2"
     headers = {
         "X-RapidAPI-Key": rapidapi_key,
         "X-RapidAPI-Host": "jsearch.p.rapidapi.com"
     }
     querystring = {
         "query": f"{skill} jobs in {location}",
-        "page": "1",
+        "num_pages": "1",
         "country": "in",
-        "employment_type": "internship, fulltime",
-        "job_requirements": "no_experience, under_3_years_experience",
+        "employment_types": "INTERN,FULLTIME",
+        "job_requirements": "no_experience,under_3_years_experience",
     }
 
     response = requests.get(url, headers=headers, params=querystring)
+    response.raise_for_status()
     data = response.json()
-    jobs = data.get("data", [])
+    jobs = data.get("data", {}).get("jobs", [])
 
     result = []
     for job in jobs:
@@ -59,7 +62,7 @@ def search_jobs(skill: str, location: str) -> list:
             "location": job.get("job_city"),
             "apply_link": job.get("job_apply_link")
         })
-    return result
+    return json.dumps(result)
 
 # Initialize the chat model
 model = init_chat_model(
@@ -67,10 +70,13 @@ model = init_chat_model(
     model_provider="google_genai",
 )
 
+checkpointer = InMemorySaver()
+
 # Createing an agent
 agent = create_agent(
     model=model,
     tools=[skill_demand_tool, search_jobs],
+    checkpointer=checkpointer,
     system_prompt = """You are a Skill-to-Career Mapping assistant that helps students
                    understand skill demand and find matching job opportunities.
 
@@ -85,11 +91,22 @@ agent = create_agent(
                     Include all job details with apply links. Don't use markdown format.""",
 )
 
-user_query = "what's the demand for Gen AI skills in 2026 and find me some job opportunities in India for the same?"
-response = agent.invoke({
-    "messages": [HumanMessage(content=user_query)]
-})
+config = {"configurable": {"thread_id": "1"}}
 
-print(response["messages"][-1].text)
+while True:
+    try:
+        user_query = input("You: ").strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        break
+    if user_query.lower() in {"exit", "quit"}:
+        break
+    if not user_query:
+        continue
+    response = agent.invoke(
+        {"messages": [HumanMessage(content=user_query)]},
+        config=config,
+    )
+    print(response["messages"][-1].text)
 
 
