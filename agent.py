@@ -2,7 +2,7 @@ import os
 import json
 import requests
 from dotenv import load_dotenv
-from langchain.chat_models import init_chat_model
+from langchain_openai import ChatOpenAI
 from langchain.agents import create_agent
 from langchain.messages import SystemMessage, HumanMessage
 from langchain_tavily import TavilySearch
@@ -65,9 +65,14 @@ def search_jobs(skill: str, location: str) -> str:
     return json.dumps(result)
 
 # Initialize the chat model
-model = init_chat_model(
-    model="gemini-3.1-flash-lite",
-    model_provider="google_genai",
+experiential_api_key = os.getenv("EXPERIENTIAL_API_KEY")
+if not experiential_api_key:
+    raise ValueError("Set EXPERIENTIAL_API_KEY in your .env file.")
+
+model = ChatOpenAI(
+    model="deepseek-v4.1-flash",
+    base_url="https://api.experientiallabs.ai/v1",
+    api_key=experiential_api_key,
 )
 
 checkpointer = InMemorySaver()
